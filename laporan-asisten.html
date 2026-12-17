@@ -193,7 +193,7 @@ td .key{display:inline;font-size:13px;color:var(--muted);font-weight:400;margin-
 tr.lp .pl .belum{color:var(--amber)}
 .belumTbl th:first-child,.lupaTbl th:first-child{width:50%}
 .rekap th:first-child{width:36%}.rekap th{width:16%}
-.angka{font-variant-numeric:tabular-nums;font-weight:600}.angka.late{color:var(--red)}.angka.lp{color:var(--amber)}
+.angka{font-variant-numeric:tabular-nums;font-weight:600}.angka small.pecah{display:block;font-weight:400;font-size:12px;color:var(--muted)}.angka.late{color:var(--red)}.angka.lp{color:var(--amber)}
 tr.nol .angka{color:var(--muted);font-weight:400}
 .catatan{font-size:13px;color:var(--muted);padding:12px 4px 4px}
 @media(max-width:940px){.controls{grid-template-columns:minmax(230px,1fr) auto}.search{grid-column:1/-1;grid-row:2}#btnRefresh{grid-column:2;grid-row:1}}
@@ -298,7 +298,7 @@ tr.row td.angka{grid-column:auto}}
  <div class="controls">
   <div class="date" id="fHarian"><button id="btnPrev" aria-label="Hari sebelumnya"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><label class="dateField"><span id="tanggalTeks" aria-hidden="true"></span><input type="date" aria-label="Tanggal laporan" id="tanggal"></label><button id="btnNext" aria-label="Hari berikutnya"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button></div>
   <div class="date" id="fBulanan" hidden><button id="btnPrevB" aria-label="Bulan sebelumnya"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><label class="dateField"><span id="bulanTeks" aria-hidden="true"></span><input type="month" aria-label="Bulan rekap" id="bulan"></label><button id="btnNextB" aria-label="Bulan berikutnya"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button></div>
-  <div class="search"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6"/></svg><input id="cari" type="search" aria-label="Cari asisten" placeholder="Cari nama, ID, atau jabatan"></div>
+  <div class="search"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6"/></svg><input id="cari" type="search" aria-label="Cari asisten" placeholder="Cari nama, ID, jabatan, atau cabang"></div>
   <button id="btnRefresh" class="line" aria-label="Muat ulang"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2 7M20 4v7h-7"/></svg><span>Muat ulang</span></button>
  </div>
  <div class="sum" id="sumHarian">
@@ -391,12 +391,13 @@ function teksStatus(s) {
   if (s.status === 'Tepat Waktu') return 'Tepat waktu';
   return 'Hadir';
 }
-/** Sel nama: nama tebal, lalu ID dan jabatan (jabatan hanya bila sudah diisi). */
+/** Sel nama: nama tebal, lalu ID, jabatan dan cabang (masing-masing hanya bila sudah diisi). */
 function selNama(x) {
   const nm = el('td', 'nm');
   nm.append(el('b', null, x.nama || x.id), el('small', null, x.id));
-  const jab = String(x.jabatan || '').trim();
+  const jab = String(x.jabatan || '').trim(), cab = String(x.cabang || '').trim();
   if (jab) nm.append(el('small', 'jab', jab));
+  if (cab) nm.append(el('small', 'jab', cab + (x.hariKelasCabang ? ' · kelas ' + x.hariKelasCabang : x.hariKelas === true ? ' · hari kelas' : '')));
   return nm;
 }
 function tabel(judul, kolom) {
@@ -519,7 +520,7 @@ setInterval(tampilWaktu, 1000);
 /* ---------- tampilan ---------- */
 const cariCocok = x => {
   const q = $('cari').value.trim().toLowerCase();
-  return !q || [x.nama, x.id, x.jabatan].some(v => String(v ?? '').toLowerCase().includes(q));
+  return !q || [x.nama, x.id, x.jabatan, x.cabang].some(v => String(v ?? '').toLowerCase().includes(q));
 };
 function render() {
   if (!dataTerakhir) return;
@@ -601,16 +602,24 @@ function renderBulanan(d) {
     tampil.forEach(x => {
       const nLupa = lupaPer[x.id] || 0;
       const row = el('tr', 'row' + (x.hari ? '' : ' nol'));
-      const sel = (key, nilai, cls) => { const td = el('td', 'angka' + (cls ? ' ' + cls : '')); td.append(el('span', 'key', key), el('span', null, String(nilai))); return td; };
-      row.append(selNama(x), sel('Hari hadir', x.hari), sel('Total jam', x.totalTeks),
-        sel('Telat', adaJamMasuk ? (x.telat || '-') : '-', x.telat ? 'late' : ''),
+      const sel = (key, nilai, cls, kecil) => {
+        const td = el('td', 'angka' + (cls ? ' ' + cls : ''));
+        td.append(el('span', 'key', key), el('span', null, String(nilai)));
+        if (kecil) td.append(el('small', 'pecah', kecil));
+        return td;
+      };
+      const pecah = (k, b) => x.cabang && (k || b) ? k + ' kelas · ' + b + ' biasa' : '';
+      row.append(selNama(x), sel('Hari hadir', x.hari, '', pecah(x.hadirKelas || 0, x.hadirBiasa || 0)), sel('Total jam', x.totalTeks),
+        sel('Telat', adaJamMasuk ? (x.telat || '-') : '-', x.telat ? 'late' : '', x.telat ? pecah(x.telatKelas || 0, x.telatBiasa || 0) : ''),
         sel('Lupa scan pulang', nLupa ? nLupa + 'x' : '-', nLupa ? 'lp' : ''));
       body.append(row);
     });
     det.append(table);
   }
   det.append(el('p', 'catatan', 'Total jam dihitung dari jam datang sampai jam pulang, hanya untuk hari yang ada scan datang dan pulang. ' +
-    (adaJamMasuk ? 'Telat dihitung dari Jam_Masuk di Master Asisten.' : 'Telat belum dihitung karena Jam_Masuk di Master Asisten masih kosong.')));
+    'Hari kelas: Kumon Raya Sidan Senin & Rabu, Kumon Udayana Selasa & Jumat. ' +
+    (adaJamMasuk ? 'Telat bila datang lebih dari 15 menit setelah jam masuk hari kelas atau hari biasa di Master Asisten.'
+      : 'Telat belum dihitung karena jam masuk di Master Asisten masih kosong.')));
   isi.append(det);
 
   const lupaTampil = lupa.filter(cariCocok).sort((a, b) => b.ms - a.ms);
