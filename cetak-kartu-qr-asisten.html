@@ -89,7 +89,7 @@ body{background:#e8f1f5}
 }
 @media screen and (max-width:350px){.row{grid-template-columns:1fr}}
   /* A4. Sel untuk garis potong, kartu di dalamnya untuk bingkai dan isi. */
-  .page{width:210mm;height:296mm;margin:0 auto 6mm;background:#fff;box-shadow:0 3px 14px #1a40642b;padding:var(--margin);display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));grid-template-rows:repeat(var(--rows),minmax(0,1fr))}
+  .page{width:210mm;height:296mm;margin:0 auto 6mm;background:#fff;box-shadow:0 3px 14px #1a40642b;padding:var(--margin);display:grid;grid-template-columns:var(--kolom);grid-template-rows:var(--baris);justify-content:center;align-content:center}
   .page:last-child{margin-bottom:0}
 
   .stk{min-height:0;min-width:0;padding:1mm;position:relative;line-height:1.15}
@@ -125,26 +125,33 @@ body{background:#e8f1f5}
 <section class="panel no-print">
   <h1>Cetak kartu QR asisten</h1>
   <div class="headRow"><h2><label for="input">Data asisten</label></h2><button id="btnContoh">Isi daftar asisten</button></div>
-  <p class="help">Tempel dari Excel, Google Sheets, atau CSV. Urutkan kolom <b>ID asisten</b>, <b>nama</b>, lalu <b>jabatan</b> (opsional). Daftar 28 asisten sudah terisi.</p>
+  <p class="help">Tempel dari Excel, Google Sheets, atau CSV. Urutkan kolom <b>ID asisten</b>, <b>nama</b>, <b>jabatan</b>, lalu <b>cabang</b> (keduanya opsional), atau salin tab Master Asisten lengkap dengan judulnya. Daftar 27 asisten dari Master Asisten sudah terisi.</p>
   <p id="contohLabel" hidden>Data contoh</p>
-  <textarea id="input" placeholder="ID_Asisten&#9;Nama&#9;Jabatan&#10;AST-001&#9;Nama asisten&#9;Jabatan"></textarea>
+  <textarea id="input" placeholder="ID_Asisten&#9;Nama&#9;Jabatan&#9;Cabang&#10;AST-001&#9;Nama asisten&#9;Jabatan&#9;Kumon Udayana"></textarea>
   <div id="info" aria-live="polite"></div>
   <button id="btnBuat" hidden>Lihat pratinjau</button>
   <h2 class="divider">Pengaturan kartu</h2>
   <div class="row">
     <label>Tata letak
       <select id="preset">
-        <option value="3x8">24 kartu (3 × 8)</option>
-        <option value="3x9">27 kartu (3 × 9)</option>
-        <option value="4x7">28 kartu (4 × 7)</option>
-        <option value="5x6" selected>30 kartu (5 × 6)</option>
+        <optgroup label="Ukuran nametag">
+          <option value="2x5@85.6x54" selected>Nametag mendatar 85,6 × 54 mm (10 per A4)</option>
+          <option value="3x3@54x85.6">Nametag tegak 54 × 85,6 mm (9 per A4)</option>
+          <option value="2x4@90x60">Nametag besar 90 × 60 mm (8 per A4)</option>
+        </optgroup>
+        <optgroup label="Stiker kecil">
+          <option value="3x8">24 kartu (3 × 8)</option>
+          <option value="3x9">27 kartu (3 × 9)</option>
+          <option value="4x7">28 kartu (4 × 7)</option>
+          <option value="5x6">30 kartu (5 × 6)</option>
+        </optgroup>
       </select>
     </label>
     <label>Margin (mm)
-      <input type="number" id="margin" value="8" min="0" max="25" step="0.5" >
+      <input type="number" id="margin" value="8" title="Untuk ukuran nametag, kartu otomatis di tengah halaman" min="0" max="25" step="0.5" >
     </label>
-    <label class="wide">Judul kartu (opsional)
-      <input type="text" id="judul" value="Kumon Udayana" placeholder="mis. nama tempat les" >
+    <label class="wide">Judul bila cabang kosong
+      <input type="text" id="judul" value="Kumon" placeholder="mis. Kumon" >
     </label>
     <div class="checkRow"><label class="cek"><input type="checkbox" id="jabatan" checked> Tampilkan jabatan</label>
     <label class="cek"><input type="checkbox" id="garis" checked> Garis potong</label></div>
@@ -246,13 +253,13 @@ function bacaData(teks) {
   const rows = lines.map(x => x.kolom);
 
   // Kenali baris judul & posisi kolom.
-  let iId = 0, iNama = 1, iJab = 2;
+  let iId = 0, iNama = 1, iJab = 2, iCab = 3;
   const h = rows[0].map(x => x.toLowerCase());
   const adaJudul = h.some(x => /^(id|kode)([ _-]?(asisten|assistant|staf|staff))?$/.test(x)) &&
     h.some(x => /^(nama|name)([ _-]?(asisten|lengkap|assistant))?$/.test(x));
   if (adaJudul) {
     const cari = (re, def) => { const i = h.findIndex(x => re.test(x)); return i >= 0 ? i : def; };
-    iId = cari(/^(id|kode)([ _-]?(asisten|assistant|staf|staff))?$/, 0); iNama = cari(/^(nama|name)([ _-]?(asisten|lengkap|assistant))?$/, 1); iJab = cari(/^(jabatan|posisi|peran)$/, -1);
+    iId = cari(/^(id|kode)([ _-]?(asisten|assistant|staf|staff))?$/, 0); iNama = cari(/^(nama|name)([ _-]?(asisten|lengkap|assistant))?$/, 1); iJab = cari(/^(jabatan|posisi|peran)$/, -1); iCab = cari(/^(cabang|center|lokasi)$/, -1);
   }
   const lihat = new Set();
   rows.forEach((r, i) => {
@@ -270,7 +277,7 @@ function bacaData(teks) {
     }
     if (lihat.has(id)) { hasil.dobel.push(id); return; }
     lihat.add(id);
-    hasil.asisten.push({ id, nama, jabatan: iJab >= 0 ? (r[iJab] || '').trim() : '' });
+    hasil.asisten.push({ id, nama, jabatan: iJab >= 0 ? (r[iJab] || '').trim() : '', cabang: iCab >= 0 ? (r[iCab] || '').trim() : '' });
   });
   return hasil;
 }
@@ -361,35 +368,45 @@ function buat() {
   if (kosong) return 0;
   if (typeof qrcode === 'undefined') { info.innerHTML = '<span class="warn">Library QR belum termuat. Cek internet lalu muat ulang halaman.</span>'; return; }
   const data = bacaData(document.getElementById('input').value);
-  const [cols, rows] = document.getElementById('preset').value.split('x').map(Number);
+  const [susun, ukuran] = document.getElementById('preset').value.split('@');
+  const [cols, rows] = susun.split('x').map(Number);
+  const tetap = ukuran ? ukuran.split('x').map(Number) : null;   // ukuran kartu tetap (mm)
+  document.getElementById('margin').disabled = !!tetap;
   const margin = Math.min(25, Math.max(0, Number(document.getElementById('margin').value) || 0));
   const judul = document.getElementById('judul').value.trim();
   const showJab = document.getElementById('jabatan').checked;
   const garis = document.getElementById('garis').checked;
 
-  const cellW = (A4_W - 2 * margin) / cols, cellH = (A4_H - 2 * margin) / rows;
+  const cellW = tetap ? tetap[0] : (A4_W - 2 * margin) / cols, cellH = tetap ? tetap[1] : (A4_H - 2 * margin) / rows;
   const mendatar = cellW / cellH > 1.45;              // QR di kiri, teks di kanan
-  const tinggiTeks = (judul ? 4 : 0) + 7 + (showJab ? 3 : 0);
+  // Nametag: huruf lebih besar supaya terbaca dari jauh.
+  const fsNama = tetap ? Math.max(3.6, Math.min(6, (mendatar ? cellW * 0.5 : cellW) / 10))
+    : Math.max(2.4, Math.min(3.6, (mendatar ? cellW * 0.5 : cellW) / 14));
+  const adaKop = !!judul || data.asisten.some(a => a.cabang);
+  const tinggiTeks = tetap ? (adaKop ? fsNama * 0.72 * 1.15 + 2.6 : 0) + fsNama * 2.3 + fsNama * 1.3 + (showJab ? fsNama * 0.9 : 0) + 3
+    : (adaKop ? 4 : 0) + 7 + (showJab ? 3 : 0);
   const qr = mendatar ? Math.min(cellH - 5, cellW * 0.46) : Math.min(cellW - 5, cellH - tinggiTeks - 4);
-  const fsNama = Math.max(2.4, Math.min(3.6, (mendatar ? cellW * 0.5 : cellW) / 14));
 
   const prev = document.getElementById('preview');
   prev.style.setProperty('--cols', cols);
   prev.style.setProperty('--rows', rows);
   prev.style.setProperty('--margin', margin + 'mm');
+  prev.style.setProperty('--kolom', tetap ? 'repeat(' + cols + ',' + cellW + 'mm)' : 'repeat(' + cols + ',minmax(0,1fr))');
+  prev.style.setProperty('--baris', tetap ? 'repeat(' + rows + ',' + cellH + 'mm)' : 'repeat(' + rows + ',minmax(0,1fr))');
   prev.style.setProperty('--qr', qr.toFixed(2) + 'mm');
   prev.style.setProperty('--fs-nama', fsNama.toFixed(2) + 'mm');
   prev.style.setProperty('--fs-id', (fsNama * 0.95).toFixed(2) + 'mm');
   prev.style.setProperty('--fs-kecil', (fsNama * 0.72).toFixed(2) + 'mm');
 
   const perHal = cols * rows;
-  const kop = judul ? '<div class="judul"><span>' + esc(judul) + '</span></div>' : '';
+  // Judul kartu mengikuti cabang asisten; bila cabang kosong pakai judul umum.
+  const kopUntuk = s => (s.cabang || judul) ? '<div class="judul"><span>' + esc(s.cabang || judul) + '</span></div>' : '';
   const pages = [];
   for (let i = 0; i < data.asisten.length; i += perHal) {
     const isi = data.asisten.slice(i, i + perHal).map(s =>
       '<div class="stk' + (mendatar ? '' : ' v') + '"><div class="kartu">' +
-        (mendatar ? '' : kop) + qrSvg(s.id) +
-        '<div class="teks">' + (mendatar ? kop : '') +
+        (mendatar ? '' : kopUntuk(s)) + qrSvg(s.id) +
+        '<div class="teks">' + (mendatar ? kopUntuk(s) : '') +
           '<div class="nama">' + esc(s.nama || '-') + '</div>' +
           '<div class="id"><span>' + esc(s.id) + '</span></div>' +
           (showJab && s.jabatan ? '<div class="jab">' + esc(s.jabatan) + '</div>' : '') +
@@ -406,7 +423,7 @@ function buat() {
   document.getElementById('btnPrint').disabled = !pages.length;
   document.getElementById('btnBuat').hidden = !pages.length;
   if (pages.length) document.getElementById('paperTitle').textContent = 'A4 · ' + pages.length + ' halaman';
-  let msg = '<b>' + data.asisten.length + ' kartu</b> · ' + pages.length + ' halaman A4 · ' + cellW.toFixed(0) + ' × ' + cellH.toFixed(0) + ' mm';
+  let msg = '<b>' + data.asisten.length + ' kartu</b> · ' + pages.length + ' halaman A4 · ' + String(+cellW.toFixed(1)).replace('.', ',') + ' × ' + String(+cellH.toFixed(1)).replace('.', ',') + ' mm per kartu';
   if (!data.asisten.length) msg = '<span class="warn">Belum ada ID valid untuk dicetak.</span>';
   if (data.tidakValid.length) {
     msg += '<div class="warn">' + data.tidakValid.length +
@@ -455,8 +472,8 @@ window.addEventListener('pageshow', () => {
 if (document.fonts) document.fonts.ready.then(() => {
   if (document.querySelector('.page')) buat();
 });
-// Daftar asisten dari Master Asisten. Jabatan kosong sampai diisi di spreadsheet.
-const DAFTAR_ASISTEN = "ID_Asisten\tNama\tJabatan\nAST-001\tNi Wayan Widiani,S.Pd\t\nAST-002\tNi Luh Made Uliarini,S.Pd\t\nAST-003\tNi Putu Cahyaning Putri,S.Tr.Akt.\t\nAST-004\tDewa Ayu Nyoman Oka Sulastri,S.M \"Yuming\"\t\nAST-005\tIda Ayu Krisna Dewi,S.Pd\t\nAST-006\tNi Putu Desi Ayu Wiantari\t\nAST-007\tNi Putu Anik Laranadi Surya Tenggara, S.Pd\t\nAST-008\tAnisah Maharani, Amd.Kom \"Aca\"\t\nAST-009\tKadek Ari Widiati, S.Pd\t\nAST-010\tNi Wayan Siti\t\nAST-011\tKaila Puteri Ajadty\t\nAST-012\tI Gusti Ngurah Pratama Dananjaya\t\nAST-013\tNi Nyoman Manik Pertiwi\t\nAST-014\tI Kadek Wira Wibawa\t\nAST-015\tGusti Ayu Putu Kartika Dewi, S.M\t\nAST-016\tLuh Putu Intan Nuraini\t\nAST-017\tNi Wayan Ira Dharmaswari, S.Pd\t\nAST-018\tNi Luh Wayan Rahayuni,S.M.\t\nAST-019\tDewa Made Sedana Prapta, S.Pd.\t\nAST-020\tRizkia Fremmaya Sofi,S.Pi\t\nAST-021\tLuh Komang Yuli Swanti\t\nAST-022\tA.A.Made Mustika Kesuma Gungde\t\nAST-023\tI Komang Cipta Narmadi\t\nAST-024\tPande Ayu Listya Udayani\t\nAST-025\tIda Ayu Putu Mahayani, S. Pd.\t\nAST-026\tNI NYOMAN DEA IDELIA, S.Pd\t\nAST-027\tWAYAN RAHUGANA SURYAMA\t\nAST-028\tNI PUTU ARI OKTAVIANI, S.Pd.\t\n";
+// Daftar asisten dari Master Asisten (ID, nama, jabatan, cabang) per 17 Des 2026.
+const DAFTAR_ASISTEN = "ID_Asisten\tNama\tJabatan\tCabang\nAST-001\tNi Wayan Widiani,S.Pd\tKoordinator\tKumon Udayana\nAST-002\tNi Putu Cahyaning Putri,S.Tr.Akt.\tKorektor Math\tKumon Udayana\nAST-003\tDewa Ayu Nyoman Oka Sulastri,S.M Yuming\tAssisten BI\tKumon Udayana\nAST-004\tIda Ayu Krisna Dewi,S.Pd\tAssisten Math\tKumon Udayana\nAST-005\tNi Putu Desi Ayu Wiantari\tAssisten Math\tKumon Udayana\nAST-006\tNi Putu Anik Laranadi Surya Tenggara, S.Pd\tKorektor Math\tKumon Udayana\nAST-007\tAnisah Maharani, Amd.Kom\tKorektor Math\tKumon Udayana\nAST-008\tKadek Ari Widiati, S.Pd\tAssisten Math\tKumon Udayana\nAST-009\tNi Wayan Siti\tCleaning Service\tKumon Udayana\nAST-010\tKaila Puteri Ajadty\tAdmin\tKumon Udayana\nAST-011\tI Gusti Ngurah Pratama Dananjaya\tContent Creator\tKumon Udayana\nAST-012\tNi Nyoman Manik Pertiwi\tAssisten Math\tKumon Udayana\nAST-013\tI Kadek Wira Wibawa\tAdmin IT\tKumon Udayana\nAST-014\tGusti Ayu Putu Kartika Dewi, S.M\tAssisten Math\tKumon Udayana\nAST-015\tLuh Putu Intan Nuraini\tAssisten EFL\tKumon Udayana\nAST-016\tNi Wayan Ira Dharmaswari, S.Pd\tAssisten EFL\tKumon Udayana\nAST-017\tNi Luh Wayan Rahayuni,S.M.\tAssisten EFL\tKumon Udayana\nAST-018\tDewa Made Sedana Prapta, S.Pd.\tAssisten Math\tKumon Udayana\nAST-019\tRizkia Fremmaya Sofi,S.Pi\tAssisten EFL\tKumon Raya Sidan\nAST-020\tLuh Komang Yuli Swanti\tAssisten BI\tKumon Raya Sidan\nAST-021\tA.A.Made Mustika Kesuma Gungde\tCleaning Service\tKumon Raya Sidan\nAST-022\tI Komang Cipta Narmadi\tCleaning Service\tKumon Raya Sidan\nAST-023\tPande Ayu Listya Udayani\tKorektor EFL\tKumon Raya Sidan\nAST-024\tIda Ayu Putu Mahayani, S. Pd.\tAssisten Math\tKumon Udayana\nAST-025\tNI NYOMAN DEA IDELIA, S.Pd\tAssisten Math\tKumon Raya Sidan\nAST-026\tWAYAN RAHUGANA SURYAMA\tAdmin\tKumon Raya Sidan\nAST-027\tNI PUTU ARI OKTAVIANI, S.Pd.\tAssisten EFL\tKumon Udayana\n";
 if (!document.getElementById('input').value.trim()) document.getElementById('input').value = DAFTAR_ASISTEN;
 buat();
 </script>
