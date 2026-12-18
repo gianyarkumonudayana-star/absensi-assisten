@@ -105,6 +105,12 @@ small,.subtle{font-size:14px;color:var(--muted)}
 #card .subjek:empty,#card .ikon{display:none}
 #card .detail{font-size:17px}
 #card .selisih{margin-top:10px;color:var(--tone);font-weight:650}
+#card.tanya{--tone:#154c80;background:#eefaff}
+#card .tanya{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:18px}
+#card .tanya[hidden]{display:none}
+#card .tanya button{min-width:150px;min-height:52px;padding:12px 22px;border-radius:12px;font:inherit;font-size:19px;font-weight:700;cursor:pointer;border:2px solid var(--tone);background:#fff;color:var(--tone)}
+#card .tanya #btnYa{background:var(--tone);color:#fff}
+#card .tanya button:focus-visible{outline:3px solid #f0b400;outline-offset:3px}
 .controls{display:flex;flex-wrap:wrap;align-items:center;margin:12px 0 20px;gap:4px}
 .controls button{padding:10px 11px}
 #btnToken{margin-left:auto;color:var(--muted)}
@@ -282,7 +288,7 @@ small,.subtle{font-size:14px;color:var(--muted)}
   <section class="camera" aria-label="Pemindai kartu">
    <div id="camWrap"><div id="reader"></div>
     <div id="hint"><span>Arahkan kartu QR ke tengah bingkai</span></div>
-    <div id="card" role="status"><div class="ikon"></div><div class="judul"></div><div class="nama"></div><div class="subjek"></div><div class="detail"></div><div class="selisih"></div></div>
+    <div id="card" role="status"><div class="ikon"></div><div class="judul"></div><div class="nama"></div><div class="subjek"></div><div class="detail"></div><div class="selisih"></div><div class="tanya" hidden><button type="button" id="btnYa">Ya, benar</button><button type="button" id="btnBukan">Bukan saya</button></div></div>
    </div>
    <div class="controls"><button id="btnCam"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h16l-4-4m4 10H4l4 4"/></svg><span>Ganti kamera</span></button><button id="btnFull"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg><span>Layar penuh</span></button><button id="btnToken">Ganti token</button></div>
   </section>
@@ -306,6 +312,8 @@ const CONFIG = {
   JEDA_MS: 1500,                         // jeda tampil kartu sebelum siap scan lagi
   JEDA_ERROR_MS: 2500,                   // kartu error tampil sedikit lebih lama
   TIMEOUT_MS: 12000,                     // batas tunggu respons server
+  KONFIRMASI_MS: 15000,                  // konfirmasi nama otomatis batal setelah 15 detik
+  SEGARKAN_DAFTAR_MS: 30 * 60 * 1000,    // daftar nama untuk konfirmasi dimuat ulang tiap 30 menit
   BATCH_ANTREAN: 25,                     // jumlah data antrean per kiriman
   INTERVAL_SYNC_MS: 20000,               // cek antrean tiap 20 detik
   POLA_ID: /^[A-Za-z0-9._\-]{2,40}$/,    // format isi QR yang diterima
@@ -316,7 +324,7 @@ const CONFIG = {
 // Kunci penyimpanan berawalan asisten_ supaya tidak bercampur dengan scanner lain di situs yang sama.
 const LS = { QUEUE: 'asisten_antrean_v1', FAILED: 'asisten_gagal_v1', DEVICE: 'asisten_device_v1',
              STAT: 'asisten_terkirim_v2', CAM: 'asisten_kamera_v1', RECENT: 'asisten_recent_v1',
-             TOKEN: 'asisten_token_v1' };
+             TOKEN: 'asisten_token_v1', DAFTAR: 'asisten_daftar_v1' };
 const $ = id => document.getElementById(id);
 const PESAN_MANUAL = 'Gagal disimpan, catat manual';
 function peringatan(detail) {
@@ -548,6 +556,7 @@ function tampilKartu(jenis, judul, nama, detail, selisih) {
   const s = c.querySelector('.selisih');
   s.textContent = selisih || '';
   s.style.display = selisih ? '' : 'none';
+  c.querySelector('.tanya').hidden = true;
   tampilJabatan('');
 }
 /** Lencana jabatan di kartu. Kosong bila jabatan belum diisi di Master Asisten. */
@@ -560,6 +569,63 @@ function tampilJabatan(jabatan) {
 }
 function sembunyikanKartu(ms) {
   return new Promise(res => { cardTimer = setTimeout(() => { $('card').className = ''; res(); }, ms); });
+}
+
+/* ---------- konfirmasi nama sebelum absen dicatat ---------- */
+// Daftar nama diambil dari laporan hari ini (hanya baca, tidak mencatat apa pun),
+// lalu disimpan di HP supaya konfirmasi tetap jalan saat internet putus.
+function bacaDaftarNama() {
+  const d = load(LS.DAFTAR, null);
+  return d && d.data && typeof d.data === 'object' ? d : null;
+}
+async function muatDaftarNama() {
+  const token = ambilToken();
+  if (!token || !navigator.onLine || CONFIG.API_URL.includes('GANTI_')) return false;
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), CONFIG.TIMEOUT_MS);
+  try {
+    const url = CONFIG.API_URL + '?action=laporan&token=' + encodeURIComponent(token);
+    const res = await fetch(url, { redirect: 'follow', cache: 'no-store', signal: ctrl.signal });
+    if (!res.ok) return false;
+    const d = await res.json();
+    if (!d || d.ok !== true || !Array.isArray(d.hadir) || !Array.isArray(d.belumDatang)) return false;
+    const data = {};
+    d.hadir.concat(d.belumDatang).forEach(a => {
+      const id = String((a && a.id) || '').trim().toUpperCase();
+      if (id && a.nama) data[id] = { nama: String(a.nama).trim(), jabatan: String(a.jabatan || '').trim() };
+    });
+    if (!Object.keys(data).length) return false;
+    tulis(LS.DAFTAR, JSON.stringify({ at: Date.now(), data }));
+    return true;
+  } catch { return false; }
+  finally { clearTimeout(t); }
+}
+let jawabKonfirmasi = null;
+/** Tampilkan "Apakah benar nama Anda …?" dan tunggu Ya, Bukan saya, atau batas waktu. */
+function tanyaNama(id, info) {
+  return new Promise(selesaiKe => {
+    const nama = info ? info.nama : id;
+    tampilKartu('tanya', 'Konfirmasi', nama,
+      info ? 'Apakah benar nama Anda ' + info.nama + '?' : 'Nama belum termuat. Apakah benar ini kartu Anda (' + id + ')?');
+    if (info) tampilJabatan(info.jabatan);
+    const c = $('card'), box = c.querySelector('.tanya'), s = c.querySelector('.selisih');
+    box.hidden = false;
+    const akhir = Date.now() + CONFIG.KONFIRMASI_MS;
+    const hitung = () => {
+      s.textContent = 'Otomatis batal dalam ' + Math.max(0, Math.ceil((akhir - Date.now()) / 1000)) + ' detik';
+      s.style.display = '';
+    };
+    hitung();
+    const tik = setInterval(hitung, 500);
+    const habis = setTimeout(() => selesai(null), CONFIG.KONFIRMASI_MS);
+    function selesai(jawab) {
+      clearInterval(tik); clearTimeout(habis);
+      box.hidden = true; jawabKonfirmasi = null;
+      selesaiKe(jawab);
+    }
+    jawabKonfirmasi = selesai;
+    setTimeout(() => { if (jawabKonfirmasi === selesai) $('btnYa').focus({ preventScroll: true }); }, 0);
+  });
 }
 
 /* ---------- kirim ke Apps Script ---------- */
@@ -669,7 +735,7 @@ function statusScan(r) {
 async function onScan(teks) {
   const raw = String(teks || '').trim();
   const id = raw.toUpperCase();
-  const now = Date.now();
+  let now = Date.now();
   if (busy || (started && $('start').style.display !== 'none')) return;
   if (lastSeen.id && id === lastSeen.id && now - lastSeen.at < 8000) { lastSeen.at = now; return; } // kartu masih di depan kamera
   busy = true;
@@ -693,8 +759,30 @@ async function onScan(teks) {
       return;
     }
 
-    beep('scan');
-    tampilKartu('info', 'Memproses…', id, 'Mohon tunggu sebentar');
+    // Konfirmasi nama dulu. Absen baru dicatat setelah "Ya, benar".
+    let daftar = bacaDaftarNama(), info = daftar && daftar.data[id];
+    if (!info && navigator.onLine && ambilToken() && (!daftar || now - daftar.at > 60000)) {
+      tampilKartu('info', 'Mencari nama…', id, 'Mohon tunggu sebentar');
+      await muatDaftarNama();
+      daftar = bacaDaftarNama(); info = daftar && daftar.data[id];
+    }
+    // ID yang tidak ada di daftar terbaru langsung dicek server (akan ditolak), tanpa konfirmasi.
+    const daftarBaru = daftar && Date.now() - daftar.at < 120000;
+    if (info || !daftarBaru) {
+      beep('scan');
+      const jawab = await tanyaNama(id, info);
+      if (jawab !== true) {
+        lastSeen = { id, at: Date.now() };
+        beep('dup');
+        tampilKartu('neutral', jawab === false ? 'Dibatalkan' : 'Waktu habis', info ? info.nama : id,
+          'Absen tidak dicatat. Silakan scan kartu milik Anda sendiri.');
+        await sembunyikanKartu(CONFIG.JEDA_MS);
+        return;
+      }
+    } else beep('scan');
+    // Waktu absen = saat "Ya, benar" ditekan.
+    now = Date.now();
+    tampilKartu('info', 'Memproses…', info ? info.nama : id, 'Mohon tunggu sebentar');
     const item = { id, ts: now, scanId: buatScanId(now) };
 
     // Simpan sebelum POST. Jika tab tertutup selama permintaan, kirim ulang
@@ -715,9 +803,9 @@ async function onScan(teks) {
     const r = hasilUntuk(data, item, true);
     if (!r) {
       lastSeen = { id, at: Date.now() };
-      tambahRecent({ id, nama: id, jam: jamSekarang(now), label: 'Menunggu sinkron', cls: 's-q', scanId: item.scanId });
+      tambahRecent({ id, nama: info ? info.nama : id, jam: jamSekarang(now), label: 'Menunggu sinkron', cls: 's-q', scanId: item.scanId });
       beep('queue');
-      tampilKartu('warn', 'Menunggu sinkron', id, 'Belum dikonfirmasi server. Pengiriman akan dicoba lagi otomatis.');
+      tampilKartu('warn', 'Menunggu sinkron', info ? info.nama : id, 'Belum dikonfirmasi server. Pengiriman akan dicoba lagi otomatis.');
       renderStatus();
       await sembunyikanKartu(CONFIG.JEDA_MS);
       return;
@@ -889,6 +977,7 @@ async function mulai() {
   if ($('btnStart').disabled) return;
   $('startErr').textContent = '';
   if (!ambilToken() && !(await simpanTokenDariForm())) return;
+  if (!bacaDaftarNama()) muatDaftarNama();
   if (started) { $('start').style.display = 'none'; $('start').classList.remove('visible'); $('ruangScan').inert = false; pastikanKameraJalan(); flushAntrean(); renderStatus(); return; }
   if (typeof Html5Qrcode === 'undefined') { $('startErr').textContent = 'Library scanner belum termuat. Cek internet lalu muat ulang halaman.'; return; }
   try {
@@ -914,10 +1003,13 @@ $('btnToken').addEventListener('click', () => {
   tampilAwal('');
 });
 $('btnCam').addEventListener('click', gantiKamera);
+$('btnYa').addEventListener('click', () => { if (jawabKonfirmasi) jawabKonfirmasi(true); });
+$('btnBukan').addEventListener('click', () => { if (jawabKonfirmasi) jawabKonfirmasi(false); });
+document.addEventListener('keydown', e => { if (jawabKonfirmasi && e.key === 'Escape') jawabKonfirmasi(false); });
 $('btnFull').addEventListener('click', () => {
   if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {});
 });
-window.addEventListener('online', () => { renderStatus(); flushAntrean(); });
+window.addEventListener('online', () => { renderStatus(); flushAntrean(); muatDaftarNama(); });
 window.addEventListener('offline', renderStatus);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && started) {
@@ -934,12 +1026,14 @@ setInterval(() => {
   }
 }, 1000);
 setInterval(() => { flushAntrean(); renderStatus(); }, CONFIG.INTERVAL_SYNC_MS);
+setInterval(muatDaftarNama, CONFIG.SEGARKAN_DAFTAR_MS);
 
 if (CONFIG.API_URL.includes('GANTI_')) {
   banner('API_URL di scan-asisten.html belum diisi. Scan akan masuk antrean sampai diisi.');
 }
 tampilAwal('');
 tick(); renderStatus(); renderRecent();
+muatDaftarNama();
 </script>
 </body>
 </html>
