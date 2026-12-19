@@ -568,7 +568,7 @@ async function muat(diam) {
       ? data?.ok === true && data.tanggal === tanggal && data.ringkasan && Array.isArray(data.hadir) && Array.isArray(data.belumDatang)
       : data?.ok === true && data.bulan === bulan && Array.isArray(data.rekap) && Array.isArray(data.detail);
     if (!cocok) throw new Error('Laporan tidak sesuai');
-    dataTerakhir = data;
+    dataTerakhir = saringCabang(data);
     $('login').classList.remove('show');
     render();
     suksesTerakhir = Date.now();
@@ -585,6 +585,28 @@ async function muat(diam) {
 }
 setInterval(tampilWaktu, 1000);
 
+/* Halaman ini khusus Kumon Udayana: asisten yang kolom Cabang-nya bukan Raya Sidan (Sidan punya laporan-asisten-sidan.html). */
+const CABANG_HALAMAN = /sidan/i;
+function saringCabang(d) {
+  const cocok = x => !CABANG_HALAMAN.test(String((x && x.cabang) || ''));
+  if (Array.isArray(d.rekap)) {
+    const ids = {};
+    d.rekap = d.rekap.filter(cocok); d.rekap.forEach(x => { ids[x.id] = true; });
+    d.detail = (d.detail || []).filter(x => cocok(x) || ids[x.id]);
+  }
+  if (Array.isArray(d.hadir)) {
+    d.hadir = d.hadir.filter(cocok); d.belumDatang = (d.belumDatang || []).filter(cocok);
+    d.ringkasan = Object.assign({}, d.ringkasan, {
+      asisten: d.hadir.length + d.belumDatang.length,
+      hadir: d.hadir.length,
+      sudahPulang: d.hadir.filter(x => !!x.jamPulang).length,
+      masihDiTempat: d.hadir.filter(x => !x.jamPulang).length,
+      terlambat: d.hadir.filter(x => x.status === 'Terlambat').length,
+      belumDatang: d.belumDatang.length,
+    });
+  }
+  return d;
+}
 /* ---------- tampilan ---------- */
 const cariCocok = x => {
   const q = $('cari').value.trim().toLowerCase();
